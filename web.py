@@ -1,5 +1,5 @@
 """Web control panel for the light show.  python web.py [--lan] [--simulate] [--port 8420]"""
-import argparse, copy, ipaddress, subprocess, sys, threading, time
+import argparse, base64, copy, ipaddress, json, subprocess, sys, threading, time
 import numpy as np
 from flask import Flask, Response, abort, jsonify, request, send_file
 import hue, show
@@ -34,9 +34,17 @@ class Player(threading.Thread):
         blob = np.concatenate(parts, 1).tobytes()
         with np.load(show.FEATURES) as z:
             rms = z["rms"]
+            step = show.FPS // PREVIEW_FPS
+            music = {"beats": [round(float(b), 3) for b in z["beats"]], "phase": int(z["phase"]), "fps": PREVIEW_FPS, "parts": {},
+                     "bands": base64.b64encode((z["bands"][:, ::step].T * 255).astype(np.uint8).tobytes()).decode()}
+        if show.MELODY.exists():
+            m = json.loads(show.MELODY.read_text())
+            if m["song"] == cfg["song"]:
+                music["parts"] = {role: m.get(key, []) for role, key in show.PARTS.items()}
         wave = [round(float(w.max()), 3) for w in np.array_split(rms, 600)]
         with self.lock:
             self.devices, self.frames, self.blob, self.wave = [dict(d) for d in cfg["devices"]], frames, blob, wave
+            self.music = music
             self.duration, self.last = n / show.FPS, [-1] * len(frames)
             self.sender = show.Sender(self.devices)
             if self.simulate:
@@ -193,6 +201,17 @@ def get_show():
                        preview_devices=p.devices,
                        fps=PREVIEW_FPS, strip_px=STRIP_PX, outputs=outs, audio_device=c.get("audio_device"),
                        volume=c.get("volume", 1.0), brightness=c.get("brightness", 1.0), offset_ms=c.get("offset_ms", 0))
+
+
+@app.get("/visualizer.js")
+def visualizer():
+    return send_file(show.ROOT / "visualizer.js", mimetype="text/javascript", max_age=0)
+
+
+@app.get("/api/music")
+def get_music():
+    """Beats, loudness per band and the written notes, for the visualizer."""
+    return jsonify(player.music)
 
 
 @app.get("/api/preview.bin")

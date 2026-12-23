@@ -36,12 +36,15 @@ input[type=checkbox]{accent-color:var(--gold);width:20px;height:20px}
 #pending{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);padding:12px 20px;display:flex;gap:12px;justify-content:center;align-items:center;z-index:3}
 .set{display:flex;gap:20px;flex-wrap:wrap;margin-top:26px;padding-top:16px;border-top:1px solid var(--line)}
 .set select{max-width:300px}
+#viz{position:fixed;inset:0;z-index:10;background:#000;outline:0}#viz canvas{width:100%;height:100%}#viz.quiet{cursor:none}
+.vbar{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:14px;align-items:center;padding:10px 14px;background:rgba(13,18,16,.88);border:1px solid var(--line);border-radius:10px;white-space:nowrap;transition:opacity .3s;font-variant-numeric:tabular-nums}.vbar.off{opacity:0;pointer-events:none}
+.vnote{position:absolute;left:0;right:0;top:46%;margin:0;text-align:center;font-size:20px;text-shadow:0 1px 8px #000;pointer-events:none}
 @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.row{flex-wrap:wrap}.row .name{flex-basis:calc(100% - 40px)}#cues .row{flex-wrap:nowrap}}
 </style></head><body>
 <header><h1>Light show</h1><span class="dim" id="song"></span><span id="sim" hidden>Simulating: lights untouched</span></header>
 <main>
 <canvas id="room" aria-label="Room map with live preview"></canvas>
-<div id="look"><b id="lname"></b><span class="dim" id="ldesc"></span><button id="arrange" aria-pressed="false">Arrange lights</button></div>
+<div id="look"><b id="lname"></b><span class="dim" id="ldesc"></span><button id="visual">Full-screen visuals</button><button id="arrange" aria-pressed="false">Arrange lights</button></div>
 <div id="tools" hidden><span class="dim" id="hint"></span><button id="shape"></button><button id="flip">Swap direction</button><span id="high"><span id="hl"></span> <input id="z0" type="number" min="0" max="100" style="width:4em" aria-label="Height, first"> <span id="hm"></span> <input id="z1" type="number" min="0" max="100" style="width:4em" aria-label="Height, second"> %</span><button id="tflash">Flash</button></div>
 <canvas id="timeline" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0"></canvas>
 <div id="bar">
@@ -77,6 +80,7 @@ const pos=()=>Math.min(S?S.duration:0,base.pos+(base.playing?(performance.now()-
 function sync(j,force){
   const here=pos();
   if(force||j.playing!==base.playing||Math.abs(j.pos-here)>.06)base={pos:j.pos,at:performance.now(),playing:j.playing};
+  else if(j.playing)base={pos:here+(j.pos-here)*.25,at:performance.now(),playing:true};
   $("play").textContent=j.playing?"Pause":"Play";
   rendering=j.rendering;msg(j.error);
   if(ver>=0&&j.version!==ver){ver=j.version;load(true)}
@@ -125,7 +129,7 @@ $("room").onpointermove=e=>{if(!drag)return;let[x,y]=at(e);const p=drag.p,q=drag
   dirty=true;pending()};
 $("room").onpointerup=$("room").onpointercancel=()=>drag=null;
 function draw(){
-  requestAnimationFrame(draw);if(!S)return;const t=pos();$("time").textContent=fmt(t)+" / "+fmt(S.duration);
+  requestAnimationFrame(draw);if(!S||typeof viz=="object"&&viz.on)return;const t=pos();$("time").textContent=fmt(t)+" / "+fmt(S.duration);
   room(t);const now=[...S.cues].reverse().find(c=>c[0]<=t+.3)?.[1];if(now&&$("lname").dataset.k!==now){$("lname").dataset.k=now;$("lname").textContent=LABEL[now];$("ldesc").textContent=S.scenes[now][1]}
   const c=$("timeline"),r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*r)){c.width=w*r;c.height=h*r}
   const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.font="12px Segoe UI,sans-serif";
@@ -185,5 +189,6 @@ $("audio_device").onchange=()=>post("settings",{audio_device:$("audio_device").v
 $("timeline").onpointerdown=e=>S&&post("transport",{action:"seek",pos:Math.max(0,e.offsetX/$("timeline").clientWidth*S.duration)});
 $("timeline").onkeydown=e=>{const k={ArrowLeft:-5,ArrowRight:5}[e.key];if(k){e.preventDefault();post("transport",{action:"seek",pos:Math.max(0,pos()+k)})}};
 document.onkeydown=e=>{if(e.code==="Space"&&!/INPUT|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();$("play").click()}};
+</script><script src="/visualizer.js"></script><script>
 load().then(poll).catch(()=>msg("Could not load the show."));draw();
 </script></body></html>

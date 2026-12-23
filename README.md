@@ -37,6 +37,11 @@ Open http://localhost:8420 and:
    while its part rests. Only the melody is included, see [Your own notes](#your-own-notes).
 6. Press **Play**.
 
+**Full-screen visuals** fills the screen with animation that follows the beats, notes and colours of the show.
+Space plays or pauses, the left and right arrows skip 5 seconds, and Esc exits. It needs a browser with WebGL 2.
+
+![Six scenes: rings for the bells, a red and green wall of colour, a golden burst, falling snow, a violet tunnel and a red and white spiral](docs/visuals.jpg)
+
 WLED devices need realtime UDP input enabled, which is the default.
 
 ## Options
@@ -77,5 +82,6 @@ Make a `melody.local.json`. It is used instead of `melody.json` and is ignored b
 | `show.py` | Song analysis, choreography, rendering and sending to WLED |
 | `hue.py` | Hue pairing and streaming |
 | `web.py`, `index.html` | The control page |
+| `visualizer.js` | The full-screen visuals |
 | `melody.json` | Melody notes for the song |
 | `docs/` | The demo page. `tools/make_demo.py` rebuilds its data |
