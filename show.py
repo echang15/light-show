@@ -7,7 +7,10 @@ import hue
 
 ROOT = Path(__file__).parent
 CONFIG, FEATURES, SHOW = ROOT / "show.json", ROOT / "features.npz", ROOT / "frames.npz"
-MELODY = ROOT / "melody.json"                                       # [start, end, MIDI note] for the song
+MELODY = ROOT / "melody.local.json"                                 # [start, end, MIDI note]; your own, not in git
+if not MELODY.exists():
+    MELODY = ROOT / "melody.json"
+PARTS = {"melody": "notes", "piano": "piano", "grand": "grand", "bass": "bass"}       # what a light can play: its key in the file
 FPS = 40
 RED, GREEN, WHITE = np.array([1, .02, 0]), np.array([0, .9, .08]), np.array([1, .85, .65])
 ICE, BLUE, GOLD = np.array([.45, .8, 1]), np.array([.02, .12, 1]), np.array([1, .5, .04])
@@ -68,8 +71,8 @@ SCENES = {   # look: (label, what you should see)
     "wipe": ("Colour wall", "A wall of colour pushes across the room, then up and down"),
     "meters": ("Meters", "Each light follows its own part of the band, from bass to treble"),
     "explosion": ("Explosion", "Bursts spread from the middle of the room outwards"),
-    "snowfall": ("Snowfall", "Calm blue with slow twinkling"),
-    "build": ("Build", "Light creeps across the room beat by beat, then blackout"),
+    "snowfall": ("Snowfall", "Calm blue with falling snow"),
+    "build": ("Build", "Light climbs the room beat by beat, then blackout"),
     "candycane": ("Candy cane", "Red and white stripes scroll through every light"),
     "pingpong": ("Call and answer", "The left and right of the room take turns"),
     "stack": ("Stacking blocks", "A block flies in on every beat and piles up"),
@@ -107,10 +110,23 @@ def positions(m, n):
     return np.interp(s, at, pts[:, 0]), np.interp(s, at, pts[:, 1])
 
 
+def heights(m, py):
+    """Real height of every LED, 0 at the floor to 1 at the ceiling, or None if the map gives none.
+    "z" is [start, end] for a line and [bottom, top] for a loop, which is taken as an upright frame."""
+    if "z" not in m:
+        return None
+    a, b = m["z"]
+    if m["shape"] == "line":
+        return np.linspace(a, b, len(py))
+    return a + (b - a) * (py.max() - py) / max(np.ptp(py), 1e-9)
+
+
 class Points:
-    """LEDs as the effects see them. u: progress across the room, lx: progress across one light."""
+    """LEDs as the effects see them. u: progress across the room, lx: progress across one light,
+    y: from top to bottom, climb: the order a rising effect reaches them."""
     def __init__(self, u, y, lx, rank, n, d=None, seed=None):
         self.u, self.y, self.lx, self.rank, self.n = u, y, lx, rank, n
+        self.climb = u
         self.d = abs(u - .5) * 2 if d is None else d                # distance from the middle of the room
         self.seed = np.random.default_rng(5).random(u.shape) if seed is None else seed
 
@@ -125,58 +141,95 @@ class Choreographer:
         devs, maps = cfg["devices"], room_map(cfg["devices"])
         self.strips = [(k, d) for k, d in enumerate(devs) if "matrix" not in d]
         used = [k for k, d in self.strips if d.get("enabled", True)] or [k for k, _ in self.strips]
-        middle = lambda k: (maps[k]["p"][0] + maps[k]["p"][2]) / 2
-        solo = [k for k in used if devs[k].get("role") == "melody" and "hue" not in devs[k]]
-        if len(solo) < len(used):
-            used = [k for k in used if k not in solo]               # the others share out the show without them
-        else:
-            solo = []
-        self.solo = {}
-        bars = [k for k in used if "hue" in devs[k]]                # all Hue lights together count as one light
-        units = [[k] for k in used if k not in bars] + ([bars] if bars else [])
-        units.sort(key=lambda unit: np.mean([middle(k) for k in unit]))
-        slot = {k: r for r, unit in enumerate(units) for k in unit}
-        n, u, y, lx, rank, live, self.bar_at, at = len(units), [], [], [], [], [], {}, 0
+        self.maps, at, self.place, self.tall = maps, 0, {}, {}
         for k, d in self.strips:
             px, py = positions(maps[k], points(d))
-            w, h = np.ptp(px) * ASPECT, np.ptp(py)
-            along = px if w >= h * .7 else -py                      # left to right, or bottom to top
-            local = (along - along.min()) / max(np.ptp(along), 1e-9)
-            r = slot.get(k, 0)
-            if k in bars:
-                self.bar_at[k] = slice(at, at + points(d))
-            if k in solo:
-                self.solo[k] = (slice(at, at + points(d)), local)
+            along = px if np.ptp(px) * ASPECT >= np.ptp(py) * .7 else -py   # left to right, or bottom to top
+            z = heights(maps[k], py)
+            self.tall[k] = np.full(len(py), z is not None)
+            if z is not None:
+                py = 1 - z
+                if maps[k]["shape"] == "line" and np.ptp(z) > .15:  # a post: runs from bottom to top
+                    along = z
+            self.place[k] = (slice(at, at + points(d)), (along - along.min()) / max(np.ptp(along), 1e-9), py)
             at += points(d)
-            lx.append(local); y.append(py); rank.append(np.full(points(d), r))
-            u.append((r + local) / n); live.append(np.full(points(d), k in slot))
-        self.live = np.concatenate(live)
-        y = np.concatenate(y)
-        lo, hi = y[self.live].min(), y[self.live].max()
-        self.room = Points(np.concatenate(u), np.clip((y - lo) / max(hi - lo, .05), 0, 1),
-                           np.concatenate(lx), np.concatenate(rank), n)
-        self.setup_bars(bars, maps, slot, n)
-        self.tune = np.zeros((0, 3))
-        if self.solo and MELODY.exists():
-            m = json.loads(MELODY.read_text())
-            if m["song"] == cfg["song"]:
-                self.tune = np.array(m["notes"], float).reshape(-1, 3)
         self.beats, self.phase = f["beats"], int(f["phase"])
         first = self.beats[self.phase::3]
         self.cues = [(float(first[np.argmin(abs(first - t))]) if t else 0.0, s) for t, s in cfg["cues"]]
         self.cue_times = np.array([c[0] for c in self.cues])
         self.end = float(f["grid"][-1])
-        self.keys = []                                              # the notes each section uses, spread over the strip
-        for a, b in zip(self.cue_times, [*self.cue_times[1:], self.end]):
-            notes, count = np.unique(self.tune[(self.tune[:, 0] >= a - .05) & (self.tune[:, 0] < b), 2], return_counts=True)
-            keep = notes[count >= .08 * count.sum()] if len(notes) else notes
-            self.keys.append(keep if len(keep) > 1 else np.array([60., 84.]))
-        box = np.ones(20) / 20
-        self.swell = np.convolve(f["rms"], box, "same")
-        g = np.array([b.mean(0) for b in np.array_split(f["bands"], n)])
-        self.levels = self.falloff(g / np.percentile(g, 97, axis=1, keepdims=True))
+        self.swell = np.convolve(f["rms"], np.ones(20) / 20, "same")
         self.bands = self.falloff(f["bands"].copy())
-        self.setup_matrix(n)
+        self.setup_matrix()
+
+        parts = {}
+        if MELODY.exists():
+            m = json.loads(MELODY.read_text())
+            if m["song"] == cfg["song"]:
+                parts = {r: np.array(m.get(key, []), float).reshape(-1, 3) for r, key in PARTS.items() if m.get(key)}
+        self.players = {k: devs[k]["role"] for k in used if devs[k].get("role") in parts and "hue" not in devs[k]}
+        self.parts = {r: parts[r] for r in set(self.players.values())}
+        self.keys = {r: self.section_keys(t) for r, t in self.parts.items()}
+        # In each section, lights busy with a part step out and the rest share the look between them.
+        self.casts, self.cast = [], {}
+        for a, b in zip(self.cue_times, [*self.cue_times[1:], self.end]):
+            busy = {r for r in self.parts if np.mean([self.plays(r, t) for t in np.linspace(a, b - .05, 60)]) > .5}
+            out = frozenset(k for k, r in self.players.items() if r in busy)
+            if len(out) == len(used):
+                out = frozenset()
+            if out not in self.cast:
+                self.cast[out] = self.arrange([k for k in used if k not in out])
+            self.casts.append(out)
+        self.__dict__.update(self.cast[self.casts[0]])
+
+    def arrange(self, used):
+        """Share the room between these lights. Returns everything the looks need to know about it."""
+        middle = lambda k, i=0: (self.maps[k]["p"][i] + self.maps[k]["p"][i + 2]) / 2
+        hue_lights = {k for k, d in self.strips if "hue" in d}
+        bars = [k for k in used if k in hue_lights]                 # all Hue lights together count as one light
+        units = [[k] for k in used if k not in bars] + ([bars] if bars else [])
+        # across the room, and down the map between lights that are about as far across
+        units.sort(key=lambda unit: (round(np.mean([middle(k) for k in unit]), 1), np.mean([middle(k, 1) for k in unit])))
+        slot = {k: r for r, unit in enumerate(units) for k in unit}
+        n, share = len(units), {}
+        lx, y = (np.concatenate([p[i] for p in self.place.values()]) for i in (1, 2))
+        rank = np.concatenate([np.full(len(p[1]), slot.get(k, 0)) for k, p in self.place.items()])
+        live = np.concatenate([np.full(len(p[1]), k in slot) for k, p in self.place.items()])
+        lo, hi = y[live].min(), y[live].max()
+        self.room = Points((rank + lx) / n, np.clip((y - lo) / max(hi - lo, .05), 0, 1), lx, rank, n)
+        tall = np.concatenate(list(self.tall.values()))
+        self.room.climb = np.where(tall, .85 * (1 - self.room.y) + .15 * lx, self.room.u)
+        self.live, self.bar_at = live, {k: self.place[k][0] for k in bars}
+        self.setup_bars(bars, self.maps, slot, n)
+        g = np.array([b.mean(0) for b in np.array_split(self.f["bands"], n)])
+        self.levels = self.falloff(g / np.percentile(g, 97, axis=1, keepdims=True))
+        self.matrix_views(n)
+        for name in ("room", "live", "bar_at", "bar_rows", "across", "downward", "ring", "bar_turn", "bar_left", "bar_low",
+                     "levels", "views"):
+            if name in self.__dict__:
+                share[name] = self.__dict__[name]
+        return share
+
+    def section_keys(self, tune):
+        """The notes each section uses, to be spread over the strip."""
+        keys = []
+        for a, b in zip(self.cue_times, [*self.cue_times[1:], self.end]):
+            notes, count = np.unique(tune[(tune[:, 0] >= a - .05) & (tune[:, 0] < b), 2], return_counts=True)
+            keep = notes[count >= .08 * count.sum()] if len(notes) else notes
+            if len(notes) and count[count < .08 * count.sum()].sum() > .15 * count.sum():
+                keep = notes                                        # a run up the scale uses many notes a little
+            keys.append(keep if len(keep) > 1 else np.array([60., 84.]))
+        return keys
+
+    def plays(self, role, t):
+        """0 to 1: how far a light has left the look to play its part. It stays through short rests."""
+        tune = self.parts[role]
+        k = np.searchsorted(tune[:, 0], t, "right")
+        ago = t - tune[k - 1, 1] if k else 99
+        soon = tune[k, 0] - t if k < len(tune) else 99
+        if max(ago, 0) + max(soon, 0) < 1.5:
+            return 1.0
+        return float(np.clip(max(1 - max(ago - .2, 0) / .5, 1 - soon / .3), 0, 1))
 
     @staticmethod
     def falloff(v):
@@ -194,6 +247,7 @@ class Choreographer:
         self.i, self.t = i, i / FPS
         c = max(0, np.searchsorted(self.cue_times, self.t + 1e-6, "right") - 1)
         self.section = c
+        self.__dict__.update(self.cast[self.casts[c]])
         start, self.scene = self.cues[c]
         stop = self.cue_times[c + 1] if c + 1 < len(self.cues) else self.end
         self.since, self.left, self.sp = self.t - start, stop - self.t, (self.t - start) / (stop - start)
@@ -258,7 +312,11 @@ class Choreographer:
         wave = .5 + .5 * np.sin(2 * np.pi * (p.u - self.t * .07))
         cycle = (self.t * (.12 + .1 * p.seed) + p.seed * 37) % 1
         star = np.clip(np.sin(np.pi * np.clip(cycle / .3, 0, 1)), 0, 1) ** 2 * ((p.seed * 971) % 1 < .3)
-        return mix(.06 + .2 * wave, BLUE) + mix(star, ICE)
+        column = np.sin((p.rank * 9 + np.floor(p.u * p.n * 8) * (p.climb == p.u) + 1) * 12.9898) * 43758.5453 % 1
+        drop = (self.t * .3 + column) % 1 * 1.5 - .2                # snow falling past everything at its real height
+        above = drop - p.y
+        fall = np.where(above >= 0, np.exp(-above / .1), np.exp(-(above / .03) ** 2)) * (p.climb != p.u)
+        return mix(.06 + .2 * wave, BLUE) + mix(np.maximum(star, fall * (.5 + .5 * p.seed)), ICE)
 
     def build(self, p):
         if self.left < .33:                                         # a breath of darkness before the drop
@@ -266,8 +324,8 @@ class Choreographer:
         whole, f = divmod(self.beat, 1)
         front = min(1, (whole + min(1, f * 3)) / (self.total - 2))
         ripple = .55 + .45 * np.sin(2 * np.pi * (p.u * 5 - .5 * self.bar - .22 * self.bar ** 2))
-        return mix((p.u < front) * ripple, BLUE * (1 - self.sp) + VIOLET * self.sp) \
-            + mix(np.exp(-((p.u - front) / .02) ** 2), WHITE)
+        return mix((p.climb < front) * ripple, BLUE * (1 - self.sp) + VIOLET * self.sp) \
+            + mix(np.exp(-((p.climb - front) / .02) ** 2), WHITE)
 
     def candycane(self, p):
         turn = self.bar % 8
@@ -303,27 +361,42 @@ class Choreographer:
 
     def strip_frame(self):
         out = getattr(self, self.scene)(self.room) * self.live[:, None]
-        for part, along in self.solo.values():
-            out[part] = self.melody(along)
+        for k, role in self.players.items():
+            part, along, _ = self.place[k]
+            if k in self.casts[self.section]:
+                out[part] = self.play_part(role, along)
+            elif share := self.plays(role, self.t):
+                out[part] = out[part] * (1 - share) + self.play_part(role, along) * share
         if self.bar_at:
             lit = self.bars_frame()
             for k, part in self.bar_at.items():
                 out[part] = lit[self.bar_rows[k]]
         return out
 
-    def melody(self, along):
-        """A strip as a keyboard: every note lights its own spot, low notes at one end and high at the other."""
+    def play_part(self, role, along):
+        """A strip as an instrument. Melody and piano: each note lights its own spot, low to high along the strip.
+        Bass: light spreads from the middle, wider for lower notes."""
+        tune, section_keys = self.parts[role], self.keys[role]
         colour = {"candle": WHITE, "bells": GOLD, "comets": GOLD, "wipe": ICE, "meters": ICE, "explosion": ICE,
                   "snowfall": WHITE, "build": GOLD, "candycane": ICE, "pingpong": ICE, "stack": ICE}.get(self.scene, GOLD)
+        if role == "bass":
+            colour = RED if self.scene in ("comets", "build", "snowfall") else VIOLET
+        elif role != "melody":                                      # the pianos answer in the other colour
+            colour = GOLD if colour is not GOLD else ICE
         out = mix(np.ones(len(along)), colour * .03)
-        if (self.scene == "build" and self.left < .33) or not len(self.tune):
+        if (self.scene == "build" and self.left < .33) or not len(tune):
             return out * 0
-        keys = self.keys[self.section]
+        keys = section_keys[self.section]
         half = min(.12, .36 / len(keys))
-        first = np.searchsorted(self.tune[:, 0], self.t - 4)
-        for start, end, note in self.tune[first:np.searchsorted(self.tune[:, 0], self.t, "right")]:
+        first = np.searchsorted(tune[:, 0], self.t - 12)       # long enough for the longest held note
+        for start, end, note in tune[first:np.searchsorted(tune[:, 0], self.t, "right")]:
             age, over = self.t - start, self.t - end
-            level = (.55 + .45 * np.exp(-age / .15)) * np.exp(-age / 1.2) * np.exp(-max(0, over) / .12)
+            if role == "bass":                                      # a gentle push on each note, not a flash
+                level = (.72 + .28 * np.exp(-age / .12)) * np.exp(-age / 3) * np.exp(-max(0, over) / .15)
+                wide = np.interp(note, keys, np.linspace(.95, .4, len(keys))) * (.88 + .12 * np.exp(-age / .1))
+                out = np.maximum(out, mix(np.clip((wide - abs(along - .5) * 2) / .08 + .5, 0, 1) * level, colour * .85))
+                continue
+            level = (.55 + .45 * np.exp(-age / .15)) * np.exp(-age / max(1.2, end - start)) * np.exp(-max(0, over) / (.12 if end - start > .15 else .07))
             if level > .01:
                 where = half + (1 - 2 * half) * np.interp(note, keys, np.linspace(0, 1, len(keys)))
                 spot = np.clip((half - abs(along - where)) / .02 + .5, 0, 1)
@@ -398,15 +471,17 @@ class Choreographer:
         return getattr(self, s)(p)
 
     # --- 64x64 matrix: the same idea as the room, drawn as a picture
-    def setup_matrix(self, n):
-        r = np.linspace(-1, 1, 64)
-        self.X, self.Y = np.meshgrid(r, r)
-        self.R, self.A = np.hypot(self.X, self.Y), np.arctan2(self.Y, self.X)
+    def matrix_views(self, n):
         x, y = (self.X + 1) / 2, (self.Y + 1) / 2
         def view(u, d=None, count=n):
             return Points(u, y, u, np.clip((u * count).astype(int), 0, count - 1), count, d)
         self.views = {"wipe": view(x), "comets": view(x), "pingpong": view(x), "build": view(1 - y),
                       "stack": view(y), "candycane": view((x + y) / 2, count=2), "explosion": view(x, self.R / 1.1)}
+
+    def setup_matrix(self):
+        r = np.linspace(-1, 1, 64)
+        self.X, self.Y = np.meshgrid(r, r)
+        self.R, self.A = np.hypot(self.X, self.Y), np.arctan2(self.Y, self.X)
         rng = np.random.default_rng(12)
         self.flakes = rng.random((70, 3))
         tier = self.Y + .72

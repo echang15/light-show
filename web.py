@@ -254,7 +254,7 @@ def device():
             if "enabled" in b:
                 d["enabled"] = bool(b["enabled"])
             if "role" in b and "matrix" not in d and "hue" not in d:
-                if b["role"] not in (None, "melody"):
+                if b["role"] not in (None, *show.PARTS):
                     raise ValueError("role")
                 d["role"] = b["role"]
             if "offset_ms" in b:
@@ -273,7 +273,13 @@ def clean_map(m):
     p = [round(float(v), 4) for v in m["p"]]
     if len(p) != 4 or not all(0 <= v <= 1 for v in p) or m["shape"] not in ("line", "loop"):
         raise ValueError("bad position")
-    return {"p": p, "shape": m["shape"], "ccw": bool(m.get("ccw"))}
+    out = {"p": p, "shape": m["shape"], "ccw": bool(m.get("ccw"))}
+    if m.get("z") is not None:
+        z = [round(float(v), 3) for v in m["z"]]
+        if len(z) != 2 or not all(0 <= v <= 1 for v in z):
+            raise ValueError("bad height")
+        out["z"] = z
+    return out
 
 
 @app.post("/api/layout")

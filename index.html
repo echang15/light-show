@@ -42,7 +42,7 @@ input[type=checkbox]{accent-color:var(--gold);width:20px;height:20px}
 <main>
 <canvas id="room" aria-label="Room map with live preview"></canvas>
 <div id="look"><b id="lname"></b><span class="dim" id="ldesc"></span><button id="arrange" aria-pressed="false">Arrange lights</button></div>
-<div id="tools" hidden><span class="dim" id="hint"></span><button id="shape"></button><button id="flip">Swap direction</button><button id="tflash">Flash</button></div>
+<div id="tools" hidden><span class="dim" id="hint"></span><button id="shape"></button><button id="flip">Swap direction</button><span id="high"><span id="hl"></span> <input id="z0" type="number" min="0" max="100" style="width:4em" aria-label="Height, first"> <span id="hm"></span> <input id="z1" type="number" min="0" max="100" style="width:4em" aria-label="Height, second"> %</span><button id="tflash">Flash</button></div>
 <canvas id="timeline" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0"></canvas>
 <div id="bar">
  <button id="play" class="primary">Play</button><button id="stop">Stop</button><span id="time"></span>
@@ -113,7 +113,7 @@ function room(t){const c=$("room"),r=devicePixelRatio||1,w=c.clientWidth,h=c.cli
   g.globalAlpha=1;g.textAlign="left"}
 function tools(){$("tools").hidden=!editing;const d=order.find(d=>d.ip===sel);
   $("hint").textContent=!d?"Drag each light to where it is, as seen from where you watch. Red marks its first LEDs.":d.matrix?d.name+": drag to move.":d.name+": drag to move, drag the round ends to stretch.";
-  $("shape").hidden=$("flip").hidden=!d||!!d.matrix||!!d.hue;$("tflash").hidden=!d||!S.devices.some(x=>x.ip===sel);if(d)$("shape").textContent=d.map.shape=="line"?"Make it a loop":"Make it a line"}
+  $("shape").hidden=$("flip").hidden=!d||!!d.matrix||!!d.hue;$("high").hidden=!d||!!d.matrix;if(d){const l=d.map.shape=="line",z=d.map.z;$("hl").textContent=l?"Height: start":"Height: bottom";$("hm").textContent=l?"end":"top";$("z0").value=z?Math.round(z[0]*100):"";$("z1").value=z?Math.round(z[1]*100):""}$("tflash").hidden=!d||!S.devices.some(x=>x.ip===sel);if(d)$("shape").textContent=d.map.shape=="line"?"Make it a loop":"Make it a line"}
 const at=e=>{const r=$("room").getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,r.width]};
 $("room").onpointerdown=e=>{if(!editing)return;const[x,y,w]=at(e),D=(a,b)=>Math.hypot((a-x)*w,(b-y)*w/2),cur=order.find(d=>d.ip===sel);let hit=null,best=26,end=-1;
   if(cur&&!cur.matrix)for(const k of[0,2]){const v=D(cur.map.p[k],cur.map.p[k+1]);if(v<18){hit=cur;end=k}}
@@ -137,7 +137,7 @@ function draw(){
 function touch(){dirty=true;lists();pending()}
 function pending(){$("pending").hidden=!dirty&&!rendering;$("ptext").textContent=rendering?"Rendering the show. This takes a few seconds…":"Changes to devices or sections need a new render.";$("apply").disabled=$("discard").disabled=rendering;$("apply").hidden=$("discard").hidden=rendering}
 const btn=(t,label,f,dis)=>{const b=el("button",{textContent:t,title:label,disabled:!!dis,onclick:f});b.setAttribute("aria-label",label);return b};
-const part=(d,off)=>{const s=el("select",{className:"part",disabled:off,title:"What this light does",onchange:()=>{d.role=s.value||null;post("device",{ip:d.ip,role:d.role})}},el("option",{value:"",textContent:"Joins the show"}),el("option",{value:"melody",textContent:"Plays the melody"}));s.value=d.role||"";s.setAttribute("aria-label","Part for "+d.name);return s};
+const part=(d,off)=>{const s=el("select",{className:"part",disabled:off,title:"What this light does",onchange:()=>{d.role=s.value||null;post("device",{ip:d.ip,role:d.role})}},el("option",{value:"",textContent:"Joins the show"}),el("option",{value:"melody",textContent:"Plays the melody"}),el("option",{value:"piano",textContent:"Plays the piano"}),el("option",{value:"grand",textContent:"Plays the grand piano"}),el("option",{value:"bass",textContent:"Plays the bass"}));s.value=d.role||"";s.setAttribute("aria-label","Part for "+d.name);return s};
 const ms=(d,off,all=[d])=>{const i=el("input",{type:"number",step:10,min:-1000,max:1000,value:d.offset_ms||0,disabled:off,title:"Timing for this light in ms. Raise it if it looks late.",onchange:()=>{d.offset_ms=Math.max(-1000,Math.min(1000,+i.value||0));i.value=d.offset_ms;all.forEach(x=>x.offset_ms=d.offset_ms);post("device",{ips:all.map(x=>x.ip),offset_ms:d.offset_ms})}});i.setAttribute("aria-label","Timing for "+(all.length>1?"Philips Hue":d.name)+" in milliseconds");return i};
 function lists(){
   $("devs").replaceChildren(...order.map((d,i)=>{
@@ -161,7 +161,8 @@ $("stop").onclick=()=>post("transport",{action:"stop"});
 $("discard").onclick=reset;
 $("arrange").onclick=()=>{editing=!editing;sel=null;$("room").classList.toggle("edit",editing);$("arrange").textContent=editing?"Done arranging":"Arrange lights";$("arrange").setAttribute("aria-pressed",editing);tools()};
 $("shape").onclick=()=>{const m=order.find(d=>d.ip===sel).map,p=m.p;m.shape=m.shape=="line"?"loop":"line";if(m.shape=="loop"){if(Math.abs(p[2]-p[0])<.06)p[2]=p[0]>.8?p[0]-.12:p[0]+.12;if(Math.abs(p[3]-p[1])<.1)p[3]=p[1]>.7?p[1]-.2:p[1]+.2}dirty=true;pending();tools()};
-$("flip").onclick=()=>{const m=order.find(d=>d.ip===sel).map;if(m.shape=="loop")m.ccw=!m.ccw;else m.p=[m.p[2],m.p[3],m.p[0],m.p[1]];dirty=true;pending()};
+$("z0").onchange=$("z1").onchange=()=>{const m=order.find(d=>d.ip===sel).map,v=[$("z0").value,$("z1").value];if(v.every(x=>x!==""&&+x>=0&&+x<=100))m.z=v.map(x=>x/100);else if(v.every(x=>x===""))delete m.z;else return;dirty=true;pending()};
+$("flip").onclick=()=>{const m=order.find(d=>d.ip===sel).map;if(m.shape=="loop")m.ccw=!m.ccw;else{m.p=[m.p[2],m.p[3],m.p[0],m.p[1]];if(m.z)m.z=[m.z[1],m.z[0]]}dirty=true;pending()};
 $("tflash").onclick=()=>post("device",{ip:sel,identify:true});
 $("apply").onclick=async()=>{if(await post("layout",{order:order.map(d=>d.ip),maps:Object.fromEntries(order.map(d=>[d.ip,d.map])),cues})){dirty=false;pending()}};
 $("addcue").onclick=()=>{const t=Math.round(pos()*10)/10;if(t>0&&!cues.some(c=>Math.abs(c[0]-t)<.5)){cues.push([t,cues.filter(c=>c[0]<t).pop()[1]]);cues.sort((a,b)=>a[0]-b[0]);touch()}else msg("Move the playhead away from an existing section start first.")};

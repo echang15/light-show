@@ -16,13 +16,16 @@ PLAN = [("candle", 8), ("bells", 8), ("comets", 8), ("wipe", 12), ("meters", 8),
         ("build", 8), ("candycane", 8), ("pingpong", 8), ("stack", 8), ("finale", 7)]
 ROOM = [
     {"name": "Bookshelf", "leds": 90, "role": "melody", "map": {"p": [.07, .88, .07, .2], "shape": "line"}},
-    {"name": "TV", "leds": 120, "map": {"p": [.14, .42, .36, .76], "shape": "loop"}},
+    {"name": "TV", "leds": 120, "role": "bass", "map": {"p": [.14, .42, .36, .76], "shape": "loop"}},
     {"name": "Window", "leds": 150, "map": {"p": [.4, .12, .72, .12], "shape": "line"}},
     {"name": "Fireplace", "leds": 100, "map": {"p": [.79, .5, .95, .86], "shape": "loop"}},
     {"name": "Matrix", "leds": 4096, "matrix": [64, 64], "map": {"p": [.82, .22, .92, .22], "shape": "line"}},
 ] + [{"name": f"Monitor bar {i + 1}", "leds": 1, "hue": {"area": "", "channel": i}, "map": {"p": p, "shape": "line"}}
      for i, p in enumerate([[.45, .5, .45, .66], [.48, .44, .55, .44], [.59, .44, .66, .44],
                             [.69, .5, .69, .66], [.59, .72, .66, .72], [.48, .72, .55, .72]])]
+for r in ROOM:                                                      # the room is drawn from the front, so up is up
+    x1, y1, x2, y2 = r["map"]["p"]
+    r["map"]["z"] = [round(1 - y1, 2), round(1 - y2, 2)] if r["map"]["shape"] == "line" else [round(1 - y2, 2), round(1 - y1, 2)]
 
 
 def compose():
@@ -129,7 +132,9 @@ def main():
         f = dict(np.load(show.FEATURES))
         f.update(beats=np.arange(bars * 3) * BEAT, phase=0)         # the score is exact, so no need to guess
         np.savez(show.FEATURES, **f)
-        show.MELODY.write_text(json.dumps({"song": "demo.wav", "notes": [[b * BEAT, (b + l) * BEAT - .02, n] for b, l, n in tune]}))
+        timed = lambda part: [[b * BEAT, (b + l) * BEAT - .02, n] for b, l, n in part]
+        low = [[b, l, n] for b, l, n, kind, *_ in notes if kind == "bass"]
+        show.MELODY.write_text(json.dumps({"song": "demo.wav", "notes": timed(tune), "bass": timed(low)}))
         cues, at = [], 0
         for look, k in PLAN:
             cues.append([round(at * 3 * BEAT, 3), look]); at += k

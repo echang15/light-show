@@ -1,6 +1,7 @@
 # secrets and personal setup
 hue.json
 show.json
+melody.local.json
 *.tmp
 
 # music, and video that contains it

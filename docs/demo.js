@@ -111,7 +111,7 @@ function room(t) {
   g.fillStyle = "#030403"; R(.155, .45, .19, .28); R(.465, .475, .21, .21);          // the TV and the monitor
   g.fillStyle = "#0a0e0c"; R(.807, .535, .126, .29); R(.56, .7, .02, .1); R(.42, .8, .3, .025); R(.44, .825, .01, .105); R(.69, .825, .01, .105); R(.12, .82, .26, .11);
   if (w > 560) { g.fillStyle = "#8b9a91"; g.font = "13px 'Plus Jakarta Sans','Segoe UI',sans-serif"; g.textAlign = "center";
-    for (const [n, x, y] of [["Bookshelf (melody)", .075, .965], ["TV", .25, .6], ["Window", .56, .075], ["Hue bars", .57, .59], ["Fireplace", .87, .72], ["Matrix", .87, .465]]) g.fillText(n, Math.max(66, x * w), y * h); }
+    for (const [n, x, y] of [["Bookshelf (melody)", .075, .965], ["TV (bass)", .25, .6], ["Window", .56, .075], ["Hue bars", .57, .59], ["Fireplace", .87, .72], ["Matrix", .87, .465]]) g.fillText(n, Math.max(66, x * w), y * h); }
 }
 
 function line(t) {
