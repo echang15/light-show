@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light show</title>
+<style>
+:root{--bg:#0d1210;--panel:#161d1a;--line:#2a3530;--text:#e9efe9;--dim:#96a69d;--gold:#f0b34a;--red:#d8503f;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif;padding-bottom:90px}
+main,header{max-width:1120px;margin:auto;padding:0 20px}
+header{display:flex;gap:12px;align-items:baseline;padding-top:18px;padding-bottom:12px;flex-wrap:wrap}
+h1{font-size:19px;margin:0;font-weight:600}h2{font-size:16px;margin:0;font-weight:600}
+.dim{color:var(--dim)}#song{overflow-wrap:anywhere}
+#sim{color:var(--bg);background:var(--gold);padding:1px 9px;border-radius:4px;font-weight:600;font-size:13px}
+[hidden]{display:none!important}
+canvas{display:block;width:100%}
+#room{aspect-ratio:2;background:#000;border-radius:10px}#room.edit{touch-action:none;cursor:grab;outline:2px solid var(--gold)}
+#look{display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap;min-height:54px;padding:8px 0}#look b{font-size:18px}#look .dim{flex:1;min-width:200px}
+#tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:0 0 10px}
+#timeline{height:92px;cursor:pointer;touch-action:none;border-radius:6px}
+#bar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:12px;align-items:center;padding:12px 0;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+button,select,input[type=number]{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 12px;min-height:38px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--dim)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.primary{background:var(--gold);color:#1a1204;border-color:var(--gold);font-weight:600}
+#play{min-width:92px}
+#time{font-variant-numeric:tabular-nums;min-width:104px}
+label.s{display:flex;gap:8px;align-items:center}input[type=range]{accent-color:var(--gold);width:120px}
+input[type=checkbox]{accent-color:var(--gold);width:20px;height:20px}
+#msg{color:#ffb4a8;padding:10px 0 0}
+.cols{display:grid;grid-template-columns:1.25fr 1fr;gap:36px;margin-top:26px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;min-height:40px}
+.row{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.row .name{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;color:var(--dim)}
+.row button{padding:7px 10px}.row input[type=number]{width:84px}.row select{flex:1;min-width:0}.row select.part{flex:0 1 150px;padding:7px 6px}
+#huebox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:6px 0 12px}#huebox p{margin:0 0 10px}#huebox button{margin:0 8px 6px 0}
+.sw{width:10px;height:26px;border-radius:3px;flex:none}
+#pending{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid var(--line);padding:12px 20px;display:flex;gap:12px;justify-content:center;align-items:center;z-index:3}
+.set{display:flex;gap:20px;flex-wrap:wrap;margin-top:26px;padding-top:16px;border-top:1px solid var(--line)}
+.set select{max-width:300px}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.row{flex-wrap:wrap}.row .name{flex-basis:calc(100% - 40px)}#cues .row{flex-wrap:nowrap}}
+</style></head><body>
+<header><h1>Light show</h1><span class="dim" id="song"></span><span id="sim" hidden>Simulating: lights untouched</span></header>
+<main>
+<canvas id="room" aria-label="Room map with live preview"></canvas>
+<div id="look"><b id="lname"></b><span class="dim" id="ldesc"></span><button id="arrange" aria-pressed="false">Arrange lights</button></div>
+<div id="tools" hidden><span class="dim" id="hint"></span><button id="shape"></button><button id="flip">Swap direction</button><button id="tflash">Flash</button></div>
+<canvas id="timeline" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0"></canvas>
+<div id="bar">
+ <button id="play" class="primary">Play</button><button id="stop">Stop</button><span id="time"></span>
+ <label class="s">Volume <input type="range" id="volume" min="0" max="1" step="0.01"></label>
+ <label class="s">Brightness <input type="range" id="brightness" min="0" max="1" step="0.01"></label>
+</div>
+<div id="msg" role="alert" hidden></div>
+<div class="cols">
+ <section><div class="head"><h2>Devices</h2><span><button id="hue">Connect Hue</button> <button id="scan">Find devices</button></span></div><div id="huebox" role="status" hidden></div><div id="devs"></div><div id="found"></div></section>
+ <section><div class="head"><h2>Sections</h2><button id="addcue">Add at playhead</button></div><div id="cues"></div></section>
+</div>
+<div class="set">
+ <label class="s">Sound output <select id="audio_device"></select></label>
+ <label class="s">Light timing <input type="number" id="offset_ms" step="5" min="-1000" max="1000" style="width:90px"> ms</label>
+ <span class="dim" style="align-self:center">Raise it if the lights look late.</span>
+</div></main>
+<div id="pending" hidden><span id="ptext"></span><button id="discard">Discard</button><button id="apply" class="primary">Apply</button></div>
+<script>
+const $=id=>document.getElementById(id), COL={candle:"#b07a2c",bells:"#7fb4cc",comets:"#8a63d6",wipe:"#3f9a58",meters:"#8fae3a",explosion:"#e59a34",snowfall:"#3a66c4",build:"#6d4fc0",candycane:"#d85f5f",pingpong:"#c4463a",stack:"#c08a3a",finale:"#d9b98a"};
+const LABEL=new Proxy({},{get:(_,k)=>S.scenes[k]?.[0]??k});
+let editing=false,sel=null,drag=null;
+let S,blob,order=[],cues=[],found=[],dirty=false,base={pos:0,at:0,playing:false},ver=-1,rendering=false,surfaces=[],busy=false;
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const fmt=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
+function msg(t){$("msg").textContent=t||"";$("msg").hidden=!t}
+async function post(u,b){
+  try{const r=await fetch("/api/"+u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+    const j=await r.json().catch(()=>({error:"The server refused that ("+r.status+")."}));
+    if(!r.ok){msg(j.error);return null}
+    if("pos" in j)sync(j,true);return j}catch{msg("Lost contact with the show server. Is web.py still running?");return null}}
+const pos=()=>Math.min(S?S.duration:0,base.pos+(base.playing?(performance.now()-base.at)/1000:0));
+function sync(j,force){
+  const here=pos();
+  if(force||j.playing!==base.playing||Math.abs(j.pos-here)>.06)base={pos:j.pos,at:performance.now(),playing:j.playing};
+  $("play").textContent=j.playing?"Pause":"Play";
+  rendering=j.rendering;msg(j.error);
+  if(ver>=0&&j.version!==ver){ver=j.version;load(true)}
+  pending()}
+async function poll(){if(!busy){busy=true;try{sync(await(await fetch("/api/state")).json())}catch{msg("Lost contact with the show server. Is web.py still running?")}busy=false}setTimeout(poll,base.playing?500:1000)}
+async function load(keep){
+  S=await(await fetch("/api/show")).json();ver=S.version;
+  $("song").textContent=S.song.replace(/\.[^.]+$/,"").replace(/[.]+/g," ");$("sim").hidden=!S.simulate;
+  for(const k of["volume","brightness","offset_ms"])if(document.activeElement!==$(k))$(k).value=S[k];
+  $("audio_device").replaceChildren(el("option",{value:"",textContent:"Windows default"}),...S.outputs.map(o=>el("option",{value:o,textContent:o.replace(/, [^,]+$/,"")})));
+  $("audio_device").value=S.audio_device||"";$("timeline").setAttribute("aria-valuemax",Math.round(S.duration));
+  if(!keep||!dirty)reset();
+  stage();blob=null;blob=new Uint8Array(await(await fetch("/api/preview.bin?v="+ver)).arrayBuffer())}
+function reset(){sel=null;order=structuredClone(S.devices);cues=S.cues.map(c=>[...c]);dirty=false;lists();pending();tools()}
+function stage(){surfaces=[];let at=0;
+  for(const d of S.preview_devices){const m=!!d.matrix,n=m?1024:S.strip_px,s={ip:d.ip,m,at,n};if(m){s.c=el("canvas",{width:32,height:32});s.im=new ImageData(32,32)}surfaces.push(s);at+=n}
+  S.stride=at}
+function led(m,s){const[a,b,c,d]=m.p;if(m.shape=="line")return[a+(c-a)*s,b+(d-b)*s];
+  const q=m.ccw?[[a,b],[a,d],[c,d],[c,b],[a,b]]:[[a,b],[c,b],[c,d],[a,d],[a,b]],L=q.slice(1).map((p,i)=>Math.hypot((p[0]-q[i][0])*2,p[1]-q[i][1]));
+  let t=s*L.reduce((x,y)=>x+y);for(let i=0;i<4;i++){if(t<=L[i]||i==3){const f=L[i]?Math.min(1,t/L[i]):0;return[q[i][0]+(q[i+1][0]-q[i][0])*f,q[i][1]+(q[i+1][1]-q[i][1])*f]}t-=L[i]}}
+const mid=m=>[(m.p[0]+m.p[2])/2,(m.p[1]+m.p[3])/2],MS=.3;
+function room(t){const c=$("room"),r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*r)){c.width=Math.round(w*r);c.height=Math.round(h*r)}
+  const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.font="12px Segoe UI,sans-serif";g.textAlign="center";
+  const f=blob?Math.min(Math.floor(t*S.fps),blob.length/(S.stride*3)-1)*S.stride*3:0,b=+$("brightness").value,z=Math.max(4,w/150);
+  for(const d of order){const s=surfaces.find(s=>s.ip===d.ip),off=d.enabled===false,[cx,cy]=mid(d.map);g.globalAlpha=off?.35:1;let low=0;
+    if(d.matrix){const k=MS*h,x=cx*w-k/2,y=cy*h-k/2;low=y+k;if(s&&blob&&!editing){const o=s.im.data;let i=f+s.at*3;for(let q=0;q<4096;q+=4){o[q]=blob[i++]*b;o[q+1]=blob[i++]*b;o[q+2]=blob[i++]*b;o[q+3]=255}s.c.getContext("2d").putImageData(s.im,0,0);g.imageSmoothingEnabled=false;g.drawImage(s.c,x,y,k,k)}
+      g.strokeStyle=editing&&sel===d.ip?"#f0b34a":"#33403a";g.strokeRect(x-.5,y-.5,k+1,k+1)}
+    else{const n=S.strip_px;for(let i=0;i<n;i++){const[x,y]=led(d.map,i/(n-1));low=Math.max(low,y*h);let R=26,G=32,B=29;
+        if(editing){[R,G,B]=i<n/8&&!d.hue?[216,80,63]:sel===d.ip?[240,179,74]:[110,130,118]}
+        else if(s&&blob){const q=f+(s.at+i)*3;R=Math.max(R,blob[q]*b);G=Math.max(G,blob[q+1]*b);B=Math.max(B,blob[q+2]*b)}
+        g.fillStyle=`rgb(${R},${G},${B})`;g.fillRect(x*w-z/2,y*h-z/2,z,z)}
+      if(editing&&sel===d.ip)for(const e of[0,2]){g.beginPath();g.arc(d.map.p[e]*w,d.map.p[e+1]*h,9,0,7);g.fillStyle="#0d1210";g.fill();g.lineWidth=2;g.strokeStyle="#f0b34a";g.stroke();g.lineWidth=1}}
+    g.fillStyle="#96a69d";if(editing?w>600||sel===d.ip:w>600&&!off)g.fillText(d.name+(off?" (off)":""),Math.min(w-45,Math.max(45,cx*w)),Math.min(h-5,low+18))}
+  g.globalAlpha=1;g.textAlign="left"}
+function tools(){$("tools").hidden=!editing;const d=order.find(d=>d.ip===sel);
+  $("hint").textContent=!d?"Drag each light to where it is, as seen from where you watch. Red marks its first LEDs.":d.matrix?d.name+": drag to move.":d.name+": drag to move, drag the round ends to stretch.";
+  $("shape").hidden=$("flip").hidden=!d||!!d.matrix||!!d.hue;$("tflash").hidden=!d||!S.devices.some(x=>x.ip===sel);if(d)$("shape").textContent=d.map.shape=="line"?"Make it a loop":"Make it a line"}
+const at=e=>{const r=$("room").getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,r.width]};
+$("room").onpointerdown=e=>{if(!editing)return;const[x,y,w]=at(e),D=(a,b)=>Math.hypot((a-x)*w,(b-y)*w/2),cur=order.find(d=>d.ip===sel);let hit=null,best=26,end=-1;
+  if(cur&&!cur.matrix)for(const k of[0,2]){const v=D(cur.map.p[k],cur.map.p[k+1]);if(v<18){hit=cur;end=k}}
+  if(!hit)for(const d of order){let v;if(d.matrix){const[a,b]=mid(d.map);v=Math.abs(a-x)<MS/4&&Math.abs(b-y)<MS/2?0:99}else{v=99;for(let i=0;i<=40;i++)v=Math.min(v,D(...led(d.map,i/40)))}if(v<best){best=v;hit=d}}
+  sel=hit?.ip??null;drag=hit&&{d:hit,end,x,y,p:[...hit.map.p]};if(drag)$("room").setPointerCapture(e.pointerId);tools()};
+$("room").onpointermove=e=>{if(!drag)return;let[x,y]=at(e);const p=drag.p,q=drag.d.map.p;
+  if(drag.end>=0){q[drag.end]=Math.min(1,Math.max(0,x));q[drag.end+1]=Math.min(1,Math.max(0,y))}
+  else{const lim=(v,a,b)=>Math.min(1-Math.max(a,b),Math.max(-Math.min(a,b),v)),dx=lim(x-drag.x,p[0],p[2]),dy=lim(y-drag.y,p[1],p[3]);[q[0],q[1],q[2],q[3]]=[p[0]+dx,p[1]+dy,p[2]+dx,p[3]+dy]}
+  dirty=true;pending()};
+$("room").onpointerup=$("room").onpointercancel=()=>drag=null;
+function draw(){
+  requestAnimationFrame(draw);if(!S)return;const t=pos();$("time").textContent=fmt(t)+" / "+fmt(S.duration);
+  room(t);const now=[...S.cues].reverse().find(c=>c[0]<=t+.3)?.[1];if(now&&$("lname").dataset.k!==now){$("lname").dataset.k=now;$("lname").textContent=LABEL[now];$("ldesc").textContent=S.scenes[now][1]}
+  const c=$("timeline"),r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*r)){c.width=w*r;c.height=h*r}
+  const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.font="12px Segoe UI,sans-serif";
+  cues.forEach(([a,s],i)=>{const x=a/S.duration*w,e=(cues[i+1]?.[0]??S.duration)/S.duration*w;g.fillStyle=COL[s];g.globalAlpha=.22;g.fillRect(x,0,e-x-1,h);g.globalAlpha=1;g.fillRect(x,0,e-x-1,3);
+    const l=LABEL[s];if(g.measureText(l).width<e-x-10){g.fillStyle="#e9efe9";g.fillText(l,x+6,19)}});
+  const bw=w/S.wave.length;S.wave.forEach((v,i)=>{g.fillStyle=i/S.wave.length<t/S.duration?"#f0b34a":"#65756c";g.fillRect(i*bw,h-v*62,Math.max(1,bw-.6),v*62)});
+  g.fillStyle="#fff";g.fillRect(t/S.duration*w-1,0,2,h);
+  c.setAttribute("aria-valuenow",Math.round(t));c.setAttribute("aria-valuetext",fmt(t))}
+function touch(){dirty=true;lists();pending()}
+function pending(){$("pending").hidden=!dirty&&!rendering;$("ptext").textContent=rendering?"Rendering the show. This takes a few seconds…":"Changes to devices or sections need a new render.";$("apply").disabled=$("discard").disabled=rendering;$("apply").hidden=$("discard").hidden=rendering}
+const btn=(t,label,f,dis)=>{const b=el("button",{textContent:t,title:label,disabled:!!dis,onclick:f});b.setAttribute("aria-label",label);return b};
+const part=(d,off)=>{const s=el("select",{className:"part",disabled:off,title:"What this light does",onchange:()=>{d.role=s.value||null;post("device",{ip:d.ip,role:d.role})}},el("option",{value:"",textContent:"Joins the show"}),el("option",{value:"melody",textContent:"Plays the melody"}));s.value=d.role||"";s.setAttribute("aria-label","Part for "+d.name);return s};
+const ms=(d,off,all=[d])=>{const i=el("input",{type:"number",step:10,min:-1000,max:1000,value:d.offset_ms||0,disabled:off,title:"Timing for this light in ms. Raise it if it looks late.",onchange:()=>{d.offset_ms=Math.max(-1000,Math.min(1000,+i.value||0));i.value=d.offset_ms;all.forEach(x=>x.offset_ms=d.offset_ms);post("device",{ips:all.map(x=>x.ip),offset_ms:d.offset_ms})}});i.setAttribute("aria-label","Timing for "+(all.length>1?"Philips Hue":d.name)+" in milliseconds");return i};
+function lists(){
+  $("devs").replaceChildren(...order.map((d,i)=>{
+    const on=el("input",{type:"checkbox",checked:d.enabled!==false,title:"Use in show",onchange:async()=>{d.enabled=on.checked;if(S.devices.some(x=>x.ip===d.ip))await post("device",{ip:d.ip,enabled:on.checked})}});on.setAttribute("aria-label","Use "+d.name);
+    const isNew=!S.devices.some(x=>x.ip===d.ip);
+    return el("div",{className:"row"},on,el("div",{className:"name"},d.name,el("small",{textContent:d.hue?"Philips Hue":d.leds+" LEDs, "+d.ip})),
+      ...(d.hue||d.matrix?[]:[part(d,isNew)]),...(d.hue?[]:[ms(d,isNew)]),btn("Flash","Flash "+d.name+" for 3 seconds",()=>post("device",{ip:d.ip,identify:true}),isNew),
+      btn("Remove","Remove "+d.name,()=>{order.splice(i,1);touch()},order.length<2))}));
+  const hues=order.filter(d=>d.hue&&S.devices.some(x=>x.ip===d.ip));
+  if(hues.length>1){const all=el("input",{type:"checkbox",checked:hues.some(d=>d.enabled!==false),onchange:async()=>{hues.forEach(d=>d.enabled=all.checked);const v=all.checked;lists();await post("device",{ips:hues.map(d=>d.ip),enabled:v})}});all.setAttribute("aria-label","Use all Hue lights");
+    $("devs").insertBefore(el("div",{className:"row"},all,el("b",{className:"name",textContent:"Philips Hue"},el("small",{textContent:hues.filter(d=>d.enabled!==false).length+" bars acting as one light"})),ms(hues[0],false,hues),btn("Flash all","Flash all Hue lights for 3 seconds",()=>post("device",{ips:hues.map(d=>d.ip),identify:true}))),$("devs").children[order.indexOf(hues[0])])}
+  const extra=found.filter(f=>!order.some(d=>d.ip===f.ip));
+  $("found").replaceChildren(...extra.map(d=>el("div",{className:"row"},el("div",{className:"name"},d.name,el("small",{textContent:d.leds+" LEDs, "+d.ip+", not in the show"})),btn("Add","Add "+d.name,()=>{order.push({...d,map:{p:[.45,.85,.55,.85],shape:"line"}});touch()}))));
+  $("cues").replaceChildren(...cues.map((c,i)=>{
+    const sw=el("span",{className:"sw"});sw.style.background=COL[c[1]];
+    const t=el("input",{type:"number",value:c[0],step:.1,min:0,max:Math.floor(S.duration),disabled:!i,onchange:()=>{const v=parseFloat(t.value);if(v>0&&v<S.duration){c[0]=v;cues.sort((a,b)=>a[0]-b[0])}touch()}});t.setAttribute("aria-label","Section start in seconds");
+    const s=el("select",{onchange:()=>{c[1]=s.value;touch()}},...Object.keys(S.scenes).map(x=>el("option",{value:x,textContent:LABEL[x]})));s.value=c[1];s.setAttribute("aria-label","Section look");
+    return el("div",{className:"row"},sw,t,s,btn("Go","Jump to this section",()=>post("transport",{action:"seek",pos:c[0]})),btn("Remove","Remove section",()=>{cues.splice(i,1);touch()},!i))}))}
+$("play").onclick=()=>post("transport",{action:base.playing?"pause":"play"});
+$("stop").onclick=()=>post("transport",{action:"stop"});
+$("discard").onclick=reset;
+$("arrange").onclick=()=>{editing=!editing;sel=null;$("room").classList.toggle("edit",editing);$("arrange").textContent=editing?"Done arranging":"Arrange lights";$("arrange").setAttribute("aria-pressed",editing);tools()};
+$("shape").onclick=()=>{const m=order.find(d=>d.ip===sel).map,p=m.p;m.shape=m.shape=="line"?"loop":"line";if(m.shape=="loop"){if(Math.abs(p[2]-p[0])<.06)p[2]=p[0]>.8?p[0]-.12:p[0]+.12;if(Math.abs(p[3]-p[1])<.1)p[3]=p[1]>.7?p[1]-.2:p[1]+.2}dirty=true;pending();tools()};
+$("flip").onclick=()=>{const m=order.find(d=>d.ip===sel).map;if(m.shape=="loop")m.ccw=!m.ccw;else m.p=[m.p[2],m.p[3],m.p[0],m.p[1]];dirty=true;pending()};
+$("tflash").onclick=()=>post("device",{ip:sel,identify:true});
+$("apply").onclick=async()=>{if(await post("layout",{order:order.map(d=>d.ip),maps:Object.fromEntries(order.map(d=>[d.ip,d.map])),cues})){dirty=false;pending()}};
+$("addcue").onclick=()=>{const t=Math.round(pos()*10)/10;if(t>0&&!cues.some(c=>Math.abs(c[0]-t)<.5)){cues.push([t,cues.filter(c=>c[0]<t).pop()[1]]);cues.sort((a,b)=>a[0]-b[0]);touch()}else msg("Move the playhead away from an existing section start first.")};
+const hbox=(t,...k)=>{$("huebox").hidden=!t;$("huebox").replaceChildren(el("p",{textContent:t||""}),...k)},nap=t=>new Promise(r=>setTimeout(r,t));
+const hclose=()=>el("button",{textContent:"Close",onclick:()=>hbox("")});
+async function hueAreas(){hbox("Reading your entertainment areas…");const j=await post("hue/areas",{});
+  if(!j)return hbox("The bridge did not answer as expected.",el("button",{textContent:"Pair again",onclick:huePair}),hclose());
+  if(!j.areas.length)return hbox("No entertainment area found. Create one in the Hue app with your lights in it, then try again.",el("button",{textContent:"Try again",onclick:hueAreas}),hclose());
+  hbox("Which entertainment area should join the show?",...j.areas.map(a=>el("button",{textContent:a.name+" ("+a.lights.length+(a.lights.length===1?" light)":" lights)"),title:a.lights.join(", "),onclick:async()=>{hbox("Adding "+a.lights.length+" lights…");hbox(await post("hue/use",{id:a.id})?"":"Could not add that area.",hclose())}})),hclose())}
+async function huePair(){hbox("Looking for your Hue bridge…");const j=await post("hue/find",{});if(!j||!j.bridges.length)return hbox("No Hue bridge found on this network.",hclose());
+  if(j.bridges.length===1)return hueWait(j.bridges[0]);hbox("Which bridge?",...j.bridges.map(b=>el("button",{textContent:b.name+" ("+b.ip+")",onclick:()=>hueWait(b)})),hclose())}
+async function hueWait(b){let stop=false;hbox("Press the button on "+b.name+". Waiting…",el("button",{textContent:"Cancel",onclick:()=>{stop=true;hbox("")}}));
+  for(let i=0;i<45&&!stop;i++){const j=await post("hue/pair",{ip:b.ip});if(stop)return;if(!j)return hbox("Pairing failed.",hclose());if(j.paired){S.hue_paired=true;return hueAreas()}await nap(2000)}
+  if(!stop)hbox("The button was not pressed in time.",el("button",{textContent:"Try again",onclick:()=>hueWait(b)}),hclose())}
+$("hue").onclick=()=>dirty?msg("Apply or discard your changes first."):S.hue_paired?hueAreas():huePair();
+$("scan").onclick=async e=>{const b=e.target;b.disabled=true;b.textContent="Searching…";const j=await post("scan",{});if(j){found=j.found;lists();if(!found.some(f=>!order.some(d=>d.ip===f.ip)))msg("No other WLED devices found.")}b.disabled=false;b.textContent="Find devices"};
+let timer={};for(const k of["volume","brightness"])$(k).oninput=()=>{clearTimeout(timer[k]);timer[k]=setTimeout(()=>post("settings",{[k]:+$(k).value}),80)};
+$("offset_ms").onchange=()=>post("settings",{offset_ms:+$("offset_ms").value||0});
+$("audio_device").onchange=()=>post("settings",{audio_device:$("audio_device").value});
+$("timeline").onpointerdown=e=>S&&post("transport",{action:"seek",pos:Math.max(0,e.offsetX/$("timeline").clientWidth*S.duration)});
+$("timeline").onkeydown=e=>{const k={ArrowLeft:-5,ArrowRight:5}[e.key];if(k){e.preventDefault();post("transport",{action:"seek",pos:Math.max(0,pos()+k)})}};
+document.onkeydown=e=>{if(e.code==="Space"&&!/INPUT|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();$("play").click()}};
+load().then(poll).catch(()=>msg("Could not load the show."));draw();
+</script></body></html>

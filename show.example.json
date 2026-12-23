@@ -1,0 +1,31 @@
+{
+  "song": "01..Christmas.-.Sarajevo.12-24.(Instrumental).mp3",
+  "offset_ms": 0,
+  "devices": [
+    {
+      "name": "Example strip (remove me)",
+      "ip": "192.0.2.1",
+      "leds": 60
+    }
+  ],
+  "cues": [
+    [0, "candle"],
+    [32.0, "bells"],
+    [48.1, "comets"],
+    [63.8, "wipe"],
+    [76.0, "meters"],
+    [87.8, "explosion"],
+    [91.7, "snowfall"],
+    [117.6, "build"],
+    [125.4, "candycane"],
+    [133.1, "pingpong"],
+    [140.9, "stack"],
+    [147.6, "bells"],
+    [152.4, "explosion"],
+    [160.2, "wipe"],
+    [168.0, "stack"],
+    [175.8, "pingpong"],
+    [183.5, "candycane"],
+    [188.0, "finale"]
+  ]
+}

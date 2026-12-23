@@ -1,0 +1,17 @@
+# secrets and personal setup
+hue.json
+show.json
+*.tmp
+
+# music, and video that contains it
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.ogg
+*.mp4
+
+# generated
+*.npz
+.venv/
+__pycache__/
