@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light Show: WLED and Philips Hue in time with music</title>
+<meta name="description" content="Watch a music-synchronised light show for WLED strips, an LED matrix and Philips Hue bars. An interactive demo in a made-up room.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1210'/%3E%3Cpath d='M16 4l9 20H7z' fill='%233f9a58'/%3E%3Ccircle cx='16' cy='6' r='3' fill='%23f0b34a'/%3E%3Crect x='14' y='24' width='4' height='4' fill='%23b07a2c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#demo">Skip to the demo</a>
+<header class="wrap">
+  <h1>Your house lights, playing along with the song</h1>
+  <p class="intro">Light Show runs WLED strips, an LED matrix and Philips Hue lights in time with music, from one page in your browser.
+    Every section of the song gets its own movement, and the lights know where they are in the room.</p>
+</header>
+
+<main id="demo" class="wrap" tabindex="-1">
+  <div class="stage">
+    <canvas id="room" role="img" aria-label="A made-up living room with animated lights"></canvas>
+    <button id="big" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg><span>Play the show</span></button>
+    <p id="status" role="status"></p>
+  </div>
+  <div class="now"><strong id="look"></strong><span id="what"></span></div>
+  <canvas id="line" role="slider" tabindex="0" aria-label="Position in the show" aria-valuemin="0"></canvas>
+  <div class="bar">
+    <button id="play" type="button">Play</button>
+    <button id="loop" type="button" aria-pressed="false">Repeat this look</button>
+    <label>Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+    <span id="time"></span>
+  </div>
+  <p class="note">Contains moving and flashing light. This is a made-up room, lit by the real light engine. The tune is Carol of the Bells, played by your browser.</p>
+
+  <h2>Pick a look</h2>
+  <div class="looks" id="looks"></div>
+</main>
+
+<section class="wrap" aria-labelledby="how">
+  <h2 id="how">What it does</h2>
+  <div class="cards">
+    <div><h3>Knows your room</h3><p>Drag each light to where it really is. Colour walls and comets then cross the room in the right order.</p></div>
+    <div><h3>Plays the tune</h3><p>Give one strip the melody and it becomes a keyboard. Watch the bookshelf: low notes at the bottom, high notes at the top.</p></div>
+    <div><h3>Hue and WLED together</h3><p>Hue bars around a screen act as one light, with their own version of every look. Both systems follow the same clock.</p></div>
+    <div><h3>Stays in time</h3><p>Lights follow the sound card's own clock, at up to 40 updates a second. Each light can be nudged if it runs late.</p></div>
+    <div><h3>Leaves your setup alone</h3><p>It streams colours live and changes no WLED settings. When the show stops, your lights go back to what they were doing.</p></div>
+    <div><h3>Stays at home</h3><p>It runs on your computer and talks to the lights directly. There is no account and no cloud service.</p></div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="run">
+  <h2 id="run">Run it on your lights</h2>
+  <p>You need Python, some WLED lights and your own copy of a song. The full show is written for one track, Trans-Siberian Orchestra's
+    <cite>Christmas Eve / Sarajevo 12/24</cite>. For Hue you also need a Hue Bridge.</p>
+<pre tabindex="0"><code>git clone https://github.com/echang15/light-show.git
+cd light-show
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy show.example.json show.json
+.venv\Scripts\python web.py</code></pre>
+  <p><a class="btn" href="https://github.com/echang15/light-show">Get the code on GitHub</a></p>
+</section>
+
+<footer class="wrap"><p>Not affiliated with WLED, Philips Hue or Trans-Siberian Orchestra. No recording of theirs is used here.</p>
+<p><a href="https://ericchang.dev/">More from Eric Chang</a></p></footer>
+<script src="demo.js"></script>
+</body>
+</html>

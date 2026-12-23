@@ -1,5 +1,7 @@
 # Light show
 
+**[Try the interactive demo](https://echang15.github.io/light-show/)** in your browser. No lights needed.
+
 Plays a song on your computer and drives WLED strips, a 64x64 WLED matrix and Philips Hue
 lights in time with it, controlled from a web page.
 
@@ -53,3 +55,4 @@ WLED devices need realtime UDP input enabled, which is the default.
 | `hue.py` | Hue pairing and streaming |
 | `web.py`, `index.html` | The control page |
 | `melody.json` | Melody notes for the song |
+| `docs/` | The demo page. `tools/make_demo.py` rebuilds its data |
